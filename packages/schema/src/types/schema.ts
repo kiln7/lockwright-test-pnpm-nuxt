@@ -1949,10 +1949,12 @@ export interface ConfigSchema {
     }
 
     /**
-     * Run Nitro as a Vite environment using the `nitro/vite` plugin instead of
-     * Nitro's own Rolldown pipeline.
+     * Whether Nitro runs as a Vite environment using the `nitro/vite` plugin.
      *
-     * Only effective when using `@nuxt/vite-builder`.
+     * No longer configurable. Resolves to `true` with `@nuxt/vite-builder` and `false` with
+     * other builders.
+     *
+     * @deprecated Will be removed. Read `builder` instead.
      * @default true
      */
     nitroViteEnvironment: boolean
@@ -2015,12 +2017,6 @@ export interface ConfigSchema {
      */
     compilerComponentResolution: boolean
   }
-
-  /**
-   *
-   * @private
-   */
-  _majorVersion: number
 
   /**
    * The nitro major version the host Nuxt builds against, set before any module

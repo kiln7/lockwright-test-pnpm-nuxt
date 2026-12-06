@@ -270,7 +270,6 @@ exports[`options resolution > resolves defaults 1`] = `
   "diagnostics": [],
   "options": {
     "_installedModules": [],
-    "_majorVersion": 4,
     "_modules": [],
     "_nitroMajor": 3,
     "_noScriptsPageSources": [],
@@ -1044,6 +1043,28 @@ exports[`options resolution > resolves nitro legacy object 1`] = `
     "nitroLegacy.imports": true,
     "nitroLegacy.runtimeConfig": true,
     "nitroLegacy.specifiers": true,
+  },
+  "diagnostics": [],
+}
+`;
+
+exports[`options resolution > resolves nitro vite environment disabled 1`] = `
+{
+  "changes": {},
+  "diagnostics": [
+    "NUXT_B5044",
+  ],
+}
+`;
+
+exports[`options resolution > resolves nitro vite environment disabled in tests 1`] = `
+{
+  "changes": {
+    "buildId": "test",
+    "logLevel": "silent",
+    "nitro.runtimeConfig.app.buildId": "test",
+    "runtimeConfig.app.buildId": "test",
+    "test": true,
   },
   "diagnostics": [],
 }

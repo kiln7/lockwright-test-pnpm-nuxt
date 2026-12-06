@@ -30,7 +30,6 @@ import { PublicDirsPlugin } from './plugins/public-dirs.ts'
 import { ReplacePlugin } from './plugins/replace.ts'
 import { OptimizeDepsPlugin } from './plugins/optimize-deps.ts'
 import { distDir } from './dirs.ts'
-import { SourcemapPreserverPlugin } from './plugins/sourcemap-preserver.ts'
 import { DevStyleSSRPlugin } from './plugins/dev-style-ssr.ts'
 import { DecoratorsPlugin } from './plugins/decorators.ts'
 import { RuntimePathsPlugin } from './plugins/runtime-paths.ts'
@@ -43,11 +42,11 @@ import { AnalyzePlugin } from './plugins/analyze.ts'
 import { DevListenerPlugin, DevServerPlugin } from './plugins/dev-server.ts'
 import { TemplateHMRPlugin } from './plugins/template-hmr.ts'
 import { EnvironmentsPlugin } from './plugins/environments.ts'
-import { ViteNodePlugin } from './plugins/vite-node.ts'
 import { ServerEntryPlugin } from './plugins/server-entry.ts'
 import { ClientManifestPlugin } from './plugins/client-manifest.ts'
 import { ResolveDeepImportsPlugin } from './plugins/resolve-deep-imports.ts'
 import { ResolveExternalsPlugin } from './plugins/resolved-externals.ts'
+import { SSRExternalResolvePlugin } from './plugins/ssr-external-resolve.ts'
 import { InlinedVuePlugin } from './plugins/inlined-vue.ts'
 import { PerfPlugin } from './plugins/perf.ts'
 import { BuildReportPlugin } from './plugins/build-report.ts'
@@ -60,9 +59,6 @@ export const bundle: NuxtBuilder['bundle'] = async (nuxt) => {
   nuxt.options.modulesDir.push(distDir)
 
   const nitro = nuxt.options.dev ? tryUseNitro() : undefined
-  if (nitro) {
-    nitro.options.alias['#vite-node'] = resolve(distDir, 'vite-node')
-  }
 
   const allowDirs = removeNestedDirs([
     nuxt.options.appDir,
@@ -234,12 +230,11 @@ export const bundle: NuxtBuilder['bundle'] = async (nuxt) => {
         // add resolver for modules used in virtual files
         ResolveDeepImportsPlugin(nuxt),
         ResolveExternalsPlugin(nuxt),
+        SSRExternalResolvePlugin(nuxt),
         InlinedVuePlugin(nuxt),
         vuePlugin(vueOptions),
         ...VueJsxPlugin(nuxt, viteConfig.vueJsx),
         ClientManifestPlugin(nuxt),
-        // After ClientManifestPlugin so its dev `clientManifest` override wins.
-        ViteNodePlugin(nuxt),
         ServerEntryPlugin(nuxt, serverEntry),
         DevListenerPlugin(nuxt),
         DevServerPlugin(nuxt),
@@ -257,8 +252,6 @@ export const bundle: NuxtBuilder['bundle'] = async (nuxt) => {
         EnvironmentsPlugin(nuxt),
         // Add type-checking
         VitePluginCheckerPlugin(nuxt),
-        // tell rollup's nitro build about the original sources of the generated vite server build
-        SourcemapPreserverPlugin(nuxt),
         // client-only plugins
         DevStyleSSRPlugin({
           srcDir: nuxt.options.srcDir,
@@ -425,13 +418,8 @@ function startWarmup (nuxt: Nuxt, server: vite.ViteDevServer, entry: string, ser
     }
   }
 
-  // we hook to avoid blocking nitro's build, and do not await crawl so we don't block the dev server
-  const nitro = !useServerBuild(nuxt).buildsSeparately ? undefined : tryUseNitro()
-  if (nitro) {
-    nitro.hooks.hookOnce('compiled', () => { void run() })
-  } else {
-    nuxt.hooks.hookOnce('build:done', () => { void run() })
-  }
+  // we do not await the crawl so we don't block the dev server
+  nuxt.hooks.hookOnce('build:done', () => { void run() })
 }
 
 /**
