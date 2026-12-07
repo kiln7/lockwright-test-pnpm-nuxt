@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os'
 import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import { dirname, isAbsolute, join, resolve } from 'pathe'
 import { directoryToURL, loadNuxt, updateRuntimeConfig, writeTypes } from '@nuxt/kit'
+import { useServerBuild } from '@nuxt/kit/internal'
 import { z } from 'zod'
 import { createNitro } from 'nitro/builder'
 import type { Nuxt, NuxtConfig } from '@nuxt/schema'
@@ -25,11 +26,18 @@ const serverReplacements = (nuxt: Nuxt) => ({
   'import.meta.test': 'false',
 })
 
-const loadSchemaModule = (nitro: Nitro): Promise<{ default: Record<string, any>, strictPaths?: string[] }> =>
+const loadSchemaModule = (nitro: Nitro): Promise<{ default: Record<string, any>, strictPaths?: string[], skipEnvPaths: string[], buildTimeValues: Record<string, string> }> =>
   import(`data:text/javascript,${encodeURIComponent((nitro.options.virtual[RUNTIME_CONFIG_SCHEMA_ID] as () => string)())}`)
 
 const asNuxtMajor = (major: number) => (_options: unknown, nuxt: Nuxt) => {
   nuxt._version = `${major}.0.0`
+  if (major === 4) {
+    useServerBuild(nuxt).buildsSeparately = true
+  }
+}
+
+const asNitroViteEnvironment = (_options: unknown, nuxt: Nuxt) => {
+  useServerBuild(nuxt).buildsSeparately = false
 }
 
 const findH3RuntimePlugin = (nitroConfig: NitroConfig) => ([nitroConfig.rollupConfig!.plugins].flat() as Array<{ name?: string, resolveId: { handler: (id: string) => string | undefined | Promise<string | undefined> } }>)
@@ -135,6 +143,23 @@ describe('nitro config', () => {
     })
   })
 
+  it('emits the runtime config paths whose environment variables the build sets', async () => {
+    await withNitro({}, async (nitro, _nitroConfig, nuxt) => {
+      const { skipEnvPaths, buildTimeValues } = await loadSchemaModule(nitro)
+      expect(skipEnvPaths).toEqual(['app.buildAssetsDir', 'app.buildId', 'app.baseURL'])
+      expect(buildTimeValues).toEqual({
+        'app.buildAssetsDir': nuxt.options.app.buildAssetsDir,
+        'app.buildId': nuxt.options.runtimeConfig.app.buildId,
+        'app.baseURL': '/',
+      })
+    })
+    await withNitro({ experimental: { runtimeBaseURL: true } }, async (nitro) => {
+      const { skipEnvPaths, buildTimeValues } = await loadSchemaModule(nitro)
+      expect(skipEnvPaths).toEqual(['app.buildAssetsDir', 'app.buildId'])
+      expect(buildTimeValues).not.toHaveProperty('app.baseURL')
+    })
+  })
+
   it.for([
     { payloadExtraction: 'client' as const, expected: true },
     { payloadExtraction: false, expected: false },
@@ -200,7 +225,7 @@ describe('nitro config', () => {
   })
 
   it('leaves the server replacements to the vite `define` with the nitro vite environment', async () => {
-    await withNitro({}, (_nitro, nitroConfig) => {
+    await withNitro({ modules: [asNitroViteEnvironment] }, (_nitro, nitroConfig) => {
       expect(nitroConfig.replace).not.toHaveProperty('__VUE_PROD_DEVTOOLS__')
     })
   })
@@ -414,7 +439,7 @@ describe('nitro config', () => {
   it('warns that `nitro.builder` is ignored with the nitro vite environment', async () => {
     const report = vi.spyOn(nitroBuildDiagnostics, 'NUXT_B9008').mockImplementation(() => ({}) as any)
     onTestFinished(() => report.mockRestore())
-    await withNitro({ nitro: { builder: 'rspack' } }, (_nitro, nitroConfig) => {
+    await withNitro({ modules: [asNitroViteEnvironment], nitro: { builder: 'rspack' } }, (_nitro, nitroConfig) => {
       expect(report).toHaveBeenCalledWith({ builder: 'rspack' })
       expect(nitroConfig.rolldownConfig).toMatchObject({ tsconfig: false })
     })

@@ -4,6 +4,7 @@ import { readFile, writeFile } from 'node:fs/promises'
 import type { IncomingMessage } from 'node:http'
 import { resolve } from 'pathe'
 import { addVitePlugin } from '@nuxt/kit'
+import { joinURL } from 'ufo'
 import type { BuildEnvironment, ResolvedConfig, ViteDevServer, Plugin as VitePlugin } from 'vite'
 import { toFetchHandler } from 'srvx/node'
 import { resolveModulePath } from 'exsolve'
@@ -14,7 +15,7 @@ import escapeRE from 'escape-string-regexp'
 import type { Nitro } from 'nitro/types'
 import type { Nuxt, NuxtBuildOutputs } from '@nuxt/schema'
 
-import { IS_CSS_RE, collectDevCss, resolveGlobalCss } from '@nuxt/kit/internal'
+import { IS_CSS_RE, applyForNuxtCommand, collectDevCss, resolveGlobalCss } from '@nuxt/kit/internal'
 import type { NuxtServerRuntime } from '@nuxt/kit/internal'
 
 import { distDir, getServerReplacements, linkStaticDist } from './utils.ts'
@@ -71,6 +72,16 @@ export function setupNitroViteEnvironment (nuxt: Nuxt & { _nitro?: Nitro }, nitr
 
   if (nuxt.options.dev) {
     nuxt.options.vite.plugins.push(DevRequestUrlPlugin())
+
+    // Registered as middleware so `nitro/vite` does not match `buildAssetsDir` as a
+    // server route before Vite handles the request.
+    if (nuxt.options.app.buildAssetsDir !== '/') {
+      nitro.options.handlers.unshift({
+        route: joinURL(nuxt.options.app.buildAssetsDir, '**'),
+        middleware: true,
+        handler: resolve(distDir, 'runtime/handlers/dev-assets-404'),
+      })
+    }
   }
   nuxt.options.vite.plugins.push(nitroPlugin({
     // reuse the Nitro instance we have created
@@ -123,18 +134,6 @@ export function setupNitroViteEnvironment (nuxt: Nuxt & { _nitro?: Nitro }, nitr
       }
     })
   }
-}
-
-/**
- * Limit a plugin to the Vite command Nuxt was loaded for. The Nitro environment is set up for
- * a Nitro instance in the same mode, so it cannot run when a config resolved for a build is
- * reused to start a dev server, as `@nuxt/test-utils` does for Vitest.
- */
-function applyForNuxtCommand (nuxt: Nuxt, plugin: VitePlugin): VitePlugin {
-  const command = nuxt.options.dev ? 'serve' : 'build'
-  const apply = plugin.apply
-  plugin.apply = (config, env) => env.command === command && (typeof apply === 'function' ? apply(config, env) : !apply || apply === env.command)
-  return plugin
 }
 
 const VIRTUAL_PREFIX = '\0nuxt-build-output:'
