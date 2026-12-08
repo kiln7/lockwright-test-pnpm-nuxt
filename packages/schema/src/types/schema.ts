@@ -456,7 +456,7 @@ export interface ConfigSchema {
    * The builder to use for bundling the Vue part of your application.
    *
    */
-  builder: 'vite' | 'webpack' | 'rsbuild' | 'rspack' | NuxtBuilder
+  builder: 'vite' | 'webpack' | 'rsbuild' | 'rspack' | (string & {}) | NuxtBuilder
 
   /**
    * Configures whether and how sourcemaps are generated for server and/or client bundles.
@@ -992,6 +992,8 @@ export interface ConfigSchema {
    * Additional app configuration
    *
    * For programmatic usage and type support, you can directly provide app config with this option. It will be merged with `app.config` file as default value.
+   *
+   * Any value, or the whole app config, can be a [schema](https://nuxt.com/docs/5.x/directory-structure/app/app-config#declaring-a-schema) that sets its type and default value.
    *
    * This holds only the inline app config: values from user `app.config` files are resolved at build
    * time and are not present here, so it is typed as `SharedAppConfig` rather than `AppConfig`.

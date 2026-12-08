@@ -110,6 +110,7 @@ describe('nitro config', () => {
           runtimeConfig: { ...nitro.options.runtimeConfig, assets: { dir: ['public', 'layers/shared/public'] } },
           virtual: { ...nitro.options.virtual },
         },
+        routing: nitro.routing,
       } as unknown as Nitro
       await nitro.hooks.callHook('prerender:init', prerenderer)
 
@@ -458,6 +459,23 @@ describe('nitro config', () => {
   ] as const)('keeps the arrival request for the error handler on a Nuxt %i host with `inlineErrorRendering: %s`: %s', async ([major, inlineErrorRendering, expected]) => {
     await withNitro({ modules: [asNuxtMajor(major)], experimental: { inlineErrorRendering } }, (_nitro, nitroConfig) => {
       expect((nitroConfig.plugins as string[]).some(plugin => /runtime[\\/]plugins[\\/]arrival-request$/.test(plugin))).toBe(expected)
+    })
+  })
+
+  it.for([
+    [5, true, true, true],
+    [5, true, false, false],
+    [5, false, true, false],
+    [4, true, true, false],
+  ] as const)('checks the app config on a Nuxt %i host (dev: %s, schemas: %s): %s', async ([major, dev, schemas, expected]) => {
+    const modules = [asNuxtMajor(major), (_options: unknown, nuxt: Nuxt) => {
+      if (schemas) {
+        nuxt.options._appConfigSchemas = [{ path: ['theme'], node: { p: { dark: 'b' } }, required: false, json: {} }]
+      }
+    }]
+    await withNitro({ dev, modules }, (_nitro, nitroConfig) => {
+      expect((nitroConfig.plugins as string[]).some(plugin => /runtime[\\/]plugins[\\/]dev-app-config$/.test(plugin))).toBe(expected)
+      expect(typeof nitroConfig.virtual?.['#internal/nuxt/app-config-schema']).toBe(expected ? 'function' : 'undefined')
     })
   })
 
