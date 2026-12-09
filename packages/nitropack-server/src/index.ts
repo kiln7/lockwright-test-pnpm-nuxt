@@ -4,7 +4,7 @@ import { cpus } from 'node:os'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { randomBytes, randomUUID } from 'node:crypto'
 import process from 'node:process'
-import type { Nuxt, NuxtOptions, NuxtServerBuilderMeta, ServerRouteSegment } from '@nuxt/schema'
+import type { Nuxt, NuxtOptions, NuxtPage, NuxtServerBuilderMeta, ServerRouteSegment } from '@nuxt/schema'
 import { addRoute, createRouter as createRou3Router, routeNodeKeys } from 'rou3'
 import { compileRouterToString } from 'rou3/compiler'
 import { createRouter as createRadixRouter, toRouteMatcher } from 'radix3'
@@ -15,10 +15,11 @@ import nuxtPkg from 'nuxt/package.json' with { type: 'json' }
 import { build, copyPublicAssets, createDevServer, createNitro, prepare, prerender, writeTypes } from 'nitropack'
 import type { Nitro, NitroOptions as NitroBuilderOptions, NitroConfig, NitroRouteRules } from 'nitropack/types'
 import { addPlugin, addTemplate, addVitePlugin, ensureDependencyInstalled, getAddDependencyCommand, getDirectory, getLayerDirectories, logger, resolveAlias, resolveIgnorePatterns, resolveNuxtModule, resolveTypePaths } from '@nuxt/kit'
-import { MAY_CONTAIN_DECORATOR_RE, bundlerDiagnostics, foldRouteCase, getServerRuntime, hasDecoratorSyntax, ignoreAmbientTypeReExportImports, normalizeAppMiddlewareRules, reportNitroPrerender, resolveAllowedHosts, resolveAppBaseURL, resolveNitroDeployCommand, resolveSpaLoadingTemplate, resolveSpaLoadingTemplatePath, routeToHrefMatches, setServerBuild, startBuildEnvironment } from '@nuxt/kit/internal'
+import { MAY_CONTAIN_DECORATOR_RE, bundlerDiagnostics, foldRouteCase, getServerRuntime, hasDecoratorSyntax, ignoreAmbientTypeReExportImports, normalizeAppMiddlewareRules, reportNitroPrerender, resolveAllowedHosts, resolveAppBaseURL, resolveNitroDeployCommand, resolveSpaLoadingTemplate, resolveSpaLoadingTemplatePath, routeToHrefMatches, setServerBuild, startBuildEnvironment, toDevAllowedHosts } from '@nuxt/kit/internal'
 import escapeRE from 'escape-string-regexp'
 import { defu } from 'defu'
 import { defineEventHandler, dynamicEventHandler, handleCors, setHeader, setResponseStatus } from 'h3'
+import type { EventHandler } from 'h3'
 import { isWindows } from 'std-env'
 import { ImpoundPlugin } from 'impound'
 import { resolveModulePath } from 'exsolve'
@@ -28,19 +29,19 @@ import nitroBuilder from '../package.json' with { type: 'json' }
 import { distDir, getLayerNodeModulesExcludePattern, isNuxtDistId, linkStaticDist, relativeWithDot, resolveNitroCommand, timePluginHooks, toArray, toFsDriverIgnorePatterns, toTranspileNoExternal } from './utils.ts'
 import { setupAppManifest, setupPayloadRouteRules } from './app-manifest.ts'
 import { failOnPrerenderErrors } from './prerender.ts'
-import { isLocalDevRequest, isLoopbackPeer, toDevAllowedHosts, vouchForLoopbackPeer } from './dev-request.ts'
+import { isLocalDevRequest, isLoopbackPeer, vouchForLoopbackPeer } from './dev-request.ts'
 import { DEV_PEER_TOKEN_ENV } from 'nuxt/internal/dev/peer'
 // TODO: figure out a good way to share this
 import { createImportProtectionPatterns } from '../../nuxt/src/core/plugins/import-protection.ts'
 import { unifyDynamicRouteRuleSegments } from './route-rules.ts'
-import { routeRulesMatching } from './route-rules-matching.ts'
+import { genServerNormalizePathCode, routeRulesMatching } from './route-rules-matching.ts'
 import { nitroBuildDiagnostics } from './diagnostics.ts'
 import { RUNTIME_CONFIG_SCHEMA_ID, getRuntimeConfigSchemaModule, runtimeConfigPlugin } from './runtime-config.ts'
 import { addDevServerHandlers, collectServerRegistrations, toPortableDevHandlers } from './registrations.ts'
 import { nitroPathsTypesTemplate, nitroSchemaTemplate } from './templates.ts'
 import { setupVuePackage } from './vue-package.ts'
 import { createModuleRuntimeFilter, setupModuleRuntimeImports } from './module-imports.ts'
-import { resolveNitroRuntimeConfig, resolveNitroTracingChannel } from './options.ts'
+import { normalizeNitroHandlerPaths, resolveNitroRuntimeConfig, resolveNitroTracingChannel } from './options.ts'
 // Re-export a type from the augment module rather than a bare `import './augments.ts'`
 // side-effect import to work around bug in oxc's dts emitter which drops side-effect-only imports
 export type { NuxtTracingChannelOptions } from './augments.ts'
@@ -91,9 +92,6 @@ export const meta: NuxtServerBuilderMeta = {
 }
 
 export async function bundle (nuxt: Nuxt & { _nitro?: Nitro }): Promise<void> {
-  if (nuxt.options.dev && nuxt.options.builder === '@nuxt/vite-builder') {
-    throw new Error('`@nuxt/nitropack-server` does not support `nuxt dev` with `@nuxt/vite-builder` yet. Use `@nuxt/webpack-builder`, `@nuxt/rspack-builder` or `@nuxt/rsbuild-builder` for development, or `nuxt build` with Vite.')
-  }
   // Resolve config
   // status codes whose error page is server-rendered at build time
   const errorPageOption = nuxt.options.experimental.prerenderErrorPages
@@ -215,10 +213,14 @@ export async function bundle (nuxt: Nuxt & { _nitro?: Nitro }): Promise<void> {
     const h3Path = JSON.stringify(resolve(distDir, 'h3'))
     const ISLAND_RENDERER_KEY = '#internal/nuxt/island-renderer.mjs'
 
+    const hasServerPage = (pages?: NuxtPage[]): boolean => {
+      return Boolean(pages?.some(p => p.mode === 'server' || hasServerPage(p.children)))
+    }
+
     nuxt.options.nitro.virtual ||= {}
     nuxt.options.nitro.virtual[ISLAND_RENDERER_KEY] = () => {
       // sync conditions with /packages/nuxt/src/core/templates.ts#L539
-      if (nuxt.options.dev || nuxt.options.experimental.componentIslands !== 'auto' || nuxt.apps.default?.pages?.some(p => p.mode === 'server') || nuxt.apps.default?.components?.some(c => c.mode === 'server' && !nuxt.apps.default?.components.some(other => other.pascalName === c.pascalName && other.mode === 'client'))) {
+      if (nuxt.options.dev || nuxt.options.experimental.componentIslands !== 'auto' || hasServerPage(nuxt.apps.default?.pages) || nuxt.apps.default?.components?.some(c => c.mode === 'server' && !nuxt.apps.default?.components.some(other => other.pascalName === c.pascalName && other.mode === 'client'))) {
         return `export { default } from ${islandHandlerPath}`
       }
       return `import { defineEventHandler } from ${h3Path}; export default defineEventHandler(() => {});`
@@ -400,8 +402,9 @@ export async function bundle (nuxt: Nuxt & { _nitro?: Nitro }): Promise<void> {
         `export const NUXT_LEGACY_H3 = ${!!forwardNodeResponse}`,
       ].join('\n'),
       '#internal/nuxt/route-rules.mjs': () => [
-        routeRulesMatching.genNormalizePathCode(!nuxt.options.router.options.sensitive),
+        genServerNormalizePathCode(!nuxt.options.router.options.sensitive),
         `export const normalizeRouteRulePath = normalizePath`,
+        `export const normalizeRouteRuleHandlerPath = normalizeHandlerPath`,
         `export { matchAllRouteRules }`,
       ].join('\n'),
     },
@@ -764,6 +767,7 @@ export async function bundle (nuxt: Nuxt & { _nitro?: Nitro }): Promise<void> {
   // after the hook, so rules and registrations contributed by modules are covered too
   normalizeAppMiddlewareRules(nitroConfig.routeRules)
   collectServerRegistrations(nuxt, nitroConfig)
+  normalizeNitroHandlerPaths(nitroConfig.handlers)
 
   if (!nuxt.options.experimental.nitroAutoImports && nitroConfig.imports) {
     await setupModuleRuntimeImports(nitroConfig, h3Presets, createModuleRuntimeFilter(modules))
@@ -960,6 +964,11 @@ export async function bundle (nuxt: Nuxt & { _nitro?: Nitro }): Promise<void> {
     // ensure we only have one version of vue if nitro is going to inline anyway
     ...nitro.options.inlineDynamicImports ? ['vue', '@vue/server-renderer'] : [],
   )
+
+  if (!nuxt.options.dev && nuxt.options.builder === '@nuxt/vite-builder') {
+    const { setupViteBuild } = await import('./vite/index.ts')
+    setupViteBuild(nuxt)
+  }
 
   addVitePlugin({
     name: 'nuxt:nitro:ssr-conditions',
@@ -1262,7 +1271,7 @@ export async function bundle (nuxt: Nuxt & { _nitro?: Nitro }): Promise<void> {
       }
     })
 
-    nuxt.hook('server:devHandler', (h, options) => {
+    const setDevHandler = (h: EventHandler, options: { cors: (path: string) => boolean }) => {
       devMiddlewareHandler.set(defineEventHandler((event) => {
         if (options.cors(event.path)) {
           const isPreflight = handleCors(event, nuxt.options.devServer.cors)
@@ -1273,7 +1282,12 @@ export async function bundle (nuxt: Nuxt & { _nitro?: Nitro }): Promise<void> {
         }
         return h(event)
       }))
-    })
+    }
+    nuxt.hook('server:devHandler', setDevHandler)
+    if (nuxt.options.builder === '@nuxt/vite-builder') {
+      const { setupViteDev } = await import('./vite/index.ts')
+      setupViteDev(nuxt, nitro, setDevHandler)
+    }
     nuxt.server = createDevServer(nitro)
 
     waitUntilCompile = new Promise<void>(resolve => nitro.hooks.hook('compiled', () => {
