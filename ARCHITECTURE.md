@@ -25,13 +25,15 @@ Two kinds of builder are pluggable. The **bundler** (`nuxt.options.builder`, loa
 
 `loadNuxt` calls `@nuxt/kit`'s `loadNuxtConfig`, which wraps c12. That function scans and dedupes `layers/`, resolves `extends`, imports config files natively with a jiti fallback, and resolves the merged config with `resolveNuxtOptions` from `nuxt/config`. `loadNuxt` then normalises options and pushes the internal modules onto `options._modules`: `pages`, `head`, `components`, `compiler`, `imports` and `schema`. Finally it creates the instance.
 
+What this sequence does for the UI framework of the app goes through a `NuxtFramework` (`core/framework.ts`), which `loadNuxt` and `initNuxt` call at three points: `extendOptions`, `setup` and `afterModules`. The only one is Vue (`core/vue.ts`). It ensures `vue` is installed, adds the `pages`, `head` and `components` modules and the `vue-demi` and `@vue/composition-api` aliases, registers the plugins that pin the Vue packages to one copy (`plugins/vue-packages.ts`, `plugins/bundled-vue.ts`), checks the Vue version, and adds the app plugins for `vue.vapor` and `vue.config`.
+
 `initNuxt` reads top to bottom as the boot sequence:
 
 1. User hooks and the compatibility date.
 2. `setupTypes` (`core/typescript.ts`): generated tsconfigs, references and paths.
-3. `addCoreBuildPlugins` (`core/build-plugins.ts`): the transforms core applies to app code.
+3. The framework's `setup`, then `addCoreBuildPlugins` (`core/build-plugins.ts`): the transforms core applies to app code.
 4. `resolveModules` and `installModules` (`core/modules.ts`, kit `module/install.ts`), with built-in components and plugins added before and after them (`core/builtins.ts`).
-5. `modules:done`, then `bundleServer` (`core/server.ts`), then `ready`.
+5. `modules:done` and the framework's `afterModules`, then `bundleServer` (`core/server.ts`), then `ready`.
 
 Built-ins registered before modules are installed can be seen and overridden by modules; those that depend on options modules may change are registered after them. To add a built-in plugin or component, edit the right phase in `core/builtins.ts`.
 
@@ -43,7 +45,7 @@ Each feature area is a Nuxt module installed from `core/nuxt.ts`. Build-time cod
 - `components/` (`nuxt:components`): directory scanning, `#components` templates and the component transforms. By default, tags are resolved in the Vue compiler (`compiler-resolver.ts`). With `experimental.compilerComponentResolution: false`, `plugins/loader.ts` rewrites compiled output instead. Both share `utils.ts`.
 - `head/` (`nuxt:meta`): Unhead integration and the `<Head>`-family components.
 - `imports/` (`nuxt:imports`): auto-imports through unimport (`presets.ts`, `transform.ts`).
-- `compiler/` (`nuxt:compiler`): keyed functions. Stable keys are injected into `useAsyncData`, `useFetch`, `useState` and friends, and into factories created with `defineKeyedFunctionFactory`.
+- `compiler/` (`nuxt:compiler`): keyed functions. Stable keys are injected into `useAsyncData`, `useFetch`, `useState` and similar utils, and into factories created with `defineKeyedFunctionFactory`.
 
 Shared build-time helpers live in `core/utils/` (`parse-utils.ts` for static AST and SFC script parsing, `route-rules.ts` for the rule matcher compiler, `plugins.ts` for id filters). `core/plugins/` holds core transforms.
 
@@ -53,7 +55,7 @@ Shared build-time helpers live in `core/utils/` (`parse-utils.ts` for static AST
 
 ### Bundlers
 
-Each bundler package implements `NuxtBuilder` (`bundle(nuxt)`, plus `setupWatcher` for vite).
+Each bundler package implements `NuxtBuilder` (`bundle(nuxt)`, plus `setupWatcher` for vite). The app entry they bundle comes from `resolveAppEntry` in `@nuxt/kit/internal`: `entry.async` in dev and with `experimental.asyncEntry`, and `entry` otherwise.
 
 - **`@nuxt/vite-builder`:**
   - `src/vite.ts` builds one Vite config with `client` and `ssr` environments (`src/shared/client.ts`, `src/shared/server.ts`).
@@ -67,7 +69,10 @@ Each bundler package implements `NuxtBuilder` (`bundle(nuxt)`, plus `setupWatche
 - **`@nuxt/rspack-builder`** registers the Rspack implementations (`impl.ts`). Its `rsbuild.ts` hands the webpack-style configs to Rsbuild, which runs the dev server and compilers.
 - **`@nuxt/rsbuild-builder`:**
   - It builds a native Rsbuild config (`config.ts`) and adds Nuxt behaviour as Rsbuild plugins (`src/plugins/`).
+  - `src/vue.ts` supplies the Vue part of that config: the plugins that compile Vue files and emit the client manifest, and the Vue feature flags.
   - It imports shared webpack helpers by relative path, so their dependencies are also listed in its own `package.json`.
+
+The Vue compile-time feature flags (`__VUE_OPTIONS_API__`, etc.) that the webpack, Rspack and Rsbuild builders, `@nuxt/nitro-server` and `@nuxt/nitropack-server` define come from `getVueFeatureFlags` in `@nuxt/kit/internal`. The Vite builder derives them in the `define` of `resolveViteOptions` (`src/utils/options.ts`).
 
 ### App runtime (`packages/nuxt/src/app`)
 

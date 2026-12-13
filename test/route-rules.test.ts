@@ -9,7 +9,7 @@ import type { NuxtConfig } from 'nuxt/schema'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { url } from '@nuxt/test-utils/e2e'
 
-import { builder, isNitropack, runsOncePerBuilderInMatrix } from './matrix'
+import { builder, isNitropack, projectSuffix, runsOncePerBuilderInMatrix } from './matrix'
 import { copyFixture } from './fixture-copy'
 import { buildInProcess, parseData, parsePayload, setupFixture } from './utils'
 import { specPathReadings, specRequestRouteRules, specRouteRules } from './route-rules-spec'
@@ -231,9 +231,6 @@ function weakerRules (previous: Response, response: Response): string[] {
   return [...weaker]
 }
 
-/** Payload paths whose rules nitro v3 matches at the payload path of their page with trailing slashes removed. */
-const TRAILING_SLASH_PAYLOADS = ['/s/a/b///_payload.json', '/m/a///_payload.json']
-
 /** Paths whose page rules the vite server builder matches at the path with each `%25` decoded, as the page router does not. */
 const DOUBLE_ENCODED_PATHS = ['/e/%25C3%25A9', '/e/a%2520b']
 
@@ -278,7 +275,7 @@ describe.skipIf(!runs)('route rules applied to a request for a raw path', () => 
   /** The title of a test that a builder stores the response for, unlike the specification. */
   const storedOn = (title: string, stored: boolean) => stored ? `${title} (stored: known difference)` : title
 
-  describeServer(name, () => url('/'), isNitropack ? [] : TRAILING_SLASH_PAYLOADS, isNitropack ? nitropackStatus : srvxStatus)
+  describeServer(name, () => url('/'), [], isNitropack ? nitropackStatus : srvxStatus)
 
   for (const path of STORED_PATHS) {
     it(`${name}: stores the response for ${path}`, async () => {
@@ -419,7 +416,7 @@ describe.skipIf(!runs)('route rules of a payload url a root catch-all server rou
  * its server on a free port.
  */
 async function serveFixtureCopy (name: string, overrides: NuxtConfig, prepare?: (rootDir: string) => void) {
-  const rootDir = fileURLToPath(copyFixture('route-rules', `route-rules-${name}`))
+  const rootDir = fileURLToPath(copyFixture('route-rules', `route-rules-${name}-${projectSuffix}`))
   prepare?.(rootDir)
   const outputDir = join(rootDir, `.output-${name}`)
   await buildInProcess(rootDir, { ...overrides, buildDir: join(rootDir, `.nuxt-${name}`), nitro: { output: { dir: outputDir } } })
