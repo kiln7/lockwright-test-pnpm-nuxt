@@ -154,7 +154,6 @@ describe('composables', () => {
       'reloadNuxtApp',
       'refreshCookie',
       'onPrehydrate',
-      'useId',
       'useFetch',
       'useHead',
       'useHeadSafe',
@@ -287,8 +286,7 @@ describe('onNuxtReady', () => {
 
 describe('ssr composables', () => {
   it('work on client', () => {
-    // @ts-expect-error This should work for backward compatibility
-    expect(setResponseStatus()).toBeUndefined()
+    expect(setResponseStatus(useRequestEvent()!)).toBeUndefined()
     expect(useRequestEvent()).toBeUndefined()
     expect(useRequestFetch()).toEqual($fetch)
     expect(useRequestHeaders()).toEqual({})
