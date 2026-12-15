@@ -24,7 +24,6 @@ export function addCoreBuildPlugins (nuxt: Nuxt) {
   addBuildPlugin(VirtualFSPlugin(nuxt, {
     mode: 'client',
     alias: {
-      '#internal/nitro': join(nuxt.options.buildDir, 'nitro.client.mjs'),
       'nitro/runtime-config': join(nuxt.options.buildDir, 'nitro.client.mjs'),
       'nitropack/runtime': join(nuxt.options.buildDir, 'nitro.client.mjs'),
     },
@@ -33,7 +32,7 @@ export function addCoreBuildPlugins (nuxt: Nuxt) {
   addBuildPlugin(RemovePluginMetadataPlugin(nuxt, 'server'), { client: false })
   addBuildPlugin(RemovePluginMetadataPlugin(nuxt, 'client'), { server: false })
 
-  addBuildPlugin(PrehydrateTransformPlugin())
+  addBuildPlugin(PrehydrateTransformPlugin(nuxt))
 
   if (nuxt.options.experimental.localLayerAliases) {
     addBuildPlugin(LayerAliasingPlugin({

@@ -123,6 +123,26 @@ describe('updateRouteRules', () => {
     expect(nuxt.options.routeRules['/docs/**']).toEqual({ cache: { swr: true, maxAge: 60 } })
   })
 
+  it('lets a later cache opt-out win over the shorthand of an earlier write', async () => {
+    const nitro = createMockNitro({})
+    const nuxt = createMockNuxt(nitro)
+
+    await runWithNuxtContext(nuxt, () => updateRouteRules({ '/account/**': { swr: 60 } }))
+    await runWithNuxtContext(nuxt, () => updateRouteRules({ '/account/**': { cache: false } }))
+
+    expect(nitro.options.routeRules['/account/**'].cache).toBe(false)
+  })
+
+  it('merges a later cache over the shorthand of an earlier write', async () => {
+    const nuxt = createMockNuxt()
+
+    await runWithNuxtContext(nuxt, () => updateRouteRules({ '/docs/**': { swr: 60 } }))
+    await runWithNuxtContext(nuxt, () => updateRouteRules({ '/docs/**': { cache: { maxAge: 5, swr: false } } }))
+    await runWithNuxtContext(nuxt, () => updateRouteRules({ '/docs/**': { cache: { group: 'docs' } } }))
+
+    expect(nuxt.options.routeRules['/docs/**']).toEqual({ cache: { maxAge: 5, swr: false, group: 'docs' } })
+  })
+
   it('writes to the server of the nuxt it is given, not the ambient one', async () => {
     const ambientNitro = createMockNitro({})
     const ambient = createMockNuxt(ambientNitro)
@@ -260,5 +280,31 @@ describe('updateRouteRules', () => {
     await runWithNuxtContext(nuxt, () => updateRouteRules({ '/legacy': { redirect: { to: '/new', statusCode: 301 } } }))
 
     expect(nitro.options.routeRules['/legacy'].redirect).toEqual({ to: '/new', statusCode: 301 })
+  })
+
+  it('rejects a key the route-rule matchers do not support once there is a server', async () => {
+    for (const majorVersion of [2, 3]) {
+      const nitro = createMockNitro({ '/reports/**': { appMiddleware: { auth: true } } }, majorVersion)
+      const nuxt = createMockNuxt(nitro)
+
+      for (const route of ['/reports/{.public}%2B', '/reports/{.public}+']) {
+        await expect(runWithNuxtContext(nuxt, () => updateRouteRules({ [route]: { appMiddleware: { auth: false } } })), `${route} (nitro ${majorVersion})`).rejects.toThrow(route)
+        expect(() => runWithNuxtContext(nuxt, () => writeRouteRules(nuxt, 'app', { [route]: { appMiddleware: { auth: false } } })), `${route} (nitro ${majorVersion})`).toThrow(route)
+      }
+
+      expect(nitro.updateConfig).not.toHaveBeenCalled()
+      await runWithNuxtContext(nuxt, () => updateRouteRules({ '/reports/public': { appMiddleware: { auth: false } } }))
+      expect(Object.keys(nitro.options.routeRules)).toEqual(['/reports/**', '/reports/public'])
+    }
+  })
+
+  it('checks a key written to a running server in the pattern syntax of its Nitro version', async () => {
+    const nitro2 = createMockNitro({}, 2)
+    await runWithNuxtContext(createMockNuxt(nitro2), () => updateRouteRules({ '/reports/*/public': { ssr: false } }))
+    expect(Object.keys(nitro2.options.routeRules)).toEqual(['/reports/*/public'])
+
+    const nitro3 = createMockNitro({}, 3)
+    await expect(runWithNuxtContext(createMockNuxt(nitro3), () => updateRouteRules({ '/reports/*/public': { ssr: false } }))).rejects.toThrow('/reports/*/public')
+    expect(nitro3.updateConfig).not.toHaveBeenCalled()
   })
 })
