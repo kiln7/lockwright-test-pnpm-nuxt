@@ -7,11 +7,11 @@ import type { Options as VuePluginOptions } from '@vitejs/plugin-vue'
 import type { Component, Nuxt, NuxtPage } from '@nuxt/schema'
 import { addBuildPlugin, addTemplate, getLayerDirectories, resolveAlias, resolvePath, runWithNuxtContext, updateTemplates } from '@nuxt/kit'
 import { addClientBuildState, bundlerDiagnostics, waitForClientBuild } from '@nuxt/kit/internal'
-import { isIslandsV2 } from '../options.ts'
 import { parseModule } from '../../core/utils/parse.ts'
 import { hashChunkRef, toChunkRef } from './compiler/paths.ts'
 import { createSsrLoadClientTransform } from './compiler/ssr-load-client.ts'
 import { ssrSlotFallbackTransform } from './compiler/ssr-slot-fallback.ts'
+import { ssrVNodeBranchTransform } from './compiler/ssr-vnode-branch.ts'
 import { type IslandsV2Registry, genUniversalManifest, islandsV2ManifestPlugin, pruneTargets } from './manifest.ts'
 import { type ComponentIndex, canonicalPath, collectSfcFiles, indexComponents, scanClientTargets, scanSfcSource } from './scan.ts'
 import { islandsV2ScanPlugin } from './scan-plugin.ts'
@@ -30,7 +30,7 @@ const COMPILER_TRANSFORMS = new WeakMap<Nuxt, ReturnType<typeof createSsrLoadCli
 
 export function hasActiveIslands (nuxt: Nuxt): boolean {
   const islands = nuxt.options.experimental.componentIslands
-  if (!isIslandsV2(islands)) {
+  if (!islands) {
     return false
   }
   if (nuxt.options.dev || islands !== 'auto') {
@@ -52,7 +52,7 @@ function hasServerPage (pages: NuxtPage[]): boolean {
 }
 
 export function withIslandsV2CompilerOptions (nuxt: Nuxt): void {
-  if (!isIslandsV2(nuxt.options.experimental.componentIslands)) {
+  if (!nuxt.options.experimental.componentIslands) {
     return
   }
   const transform = transformOf(nuxt)
@@ -60,7 +60,7 @@ export function withIslandsV2CompilerOptions (nuxt: Nuxt): void {
   const existing = compilerOptions.nodeTransforms ?? []
   const nodeTransforms = existing.includes(transform)
     ? existing
-    : [...existing, transform, ssrSlotFallbackTransform]
+    : [...existing, transform, ssrSlotFallbackTransform, ssrVNodeBranchTransform]
   nuxt.options.vue.compilerOptions = {
     ...compilerOptions,
     nodeTransforms,
@@ -304,7 +304,7 @@ function createScanState (nuxt: Nuxt) {
 
 export function IslandsV2Plugins (nuxt: Nuxt): Plugin[] {
   const islands = nuxt.options.experimental.componentIslands
-  if (!isIslandsV2(islands)) {
+  if (!islands) {
     return []
   }
 
@@ -333,7 +333,7 @@ export function IslandsV2Plugins (nuxt: Nuxt): Plugin[] {
 }
 
 export function withIslandsV2NodeTransform (nuxt: Nuxt, options: VuePluginOptions = {}): VuePluginOptions {
-  if (!isIslandsV2(nuxt.options.experimental.componentIslands)) {
+  if (!nuxt.options.experimental.componentIslands) {
     return options
   }
   const transform = transformOf(nuxt)
@@ -341,7 +341,7 @@ export function withIslandsV2NodeTransform (nuxt: Nuxt, options: VuePluginOption
   const existing = compilerOptions?.nodeTransforms ?? []
   const nodeTransforms = existing.includes(transform)
     ? existing
-    : [...existing, transform, ssrSlotFallbackTransform]
+    : [...existing, transform, ssrSlotFallbackTransform, ssrVNodeBranchTransform]
   return {
     ...options,
     template: {

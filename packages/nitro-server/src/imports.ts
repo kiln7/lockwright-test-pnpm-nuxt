@@ -4,7 +4,6 @@ import { resolveModuleExportNames } from '@nuxt/kit/internal'
 import type { ServerImportsBase } from '@nuxt/nitro-compat'
 import { distDir } from './utils.ts'
 
-// TODO: defineRenderHandler and useEvent
 export const v2ImportsPreset = [
   // `getRouteRules` and `useRuntimeConfig` are auto-imported from `nuxt/server`
   {
@@ -66,8 +65,6 @@ export const nuxtServerImportsPreset = {
     'deleteCookie',
     'deriveSecret',
     'getCookie',
-    'getCspNonce',
-    'getPrerenderCspHeaders',
     'getQuery',
     'getRequestHeader',
     'getRequestHeaders',

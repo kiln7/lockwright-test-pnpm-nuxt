@@ -1,11 +1,13 @@
 import {
   Fragment,
+  type PropType,
   type Slots,
   Static,
   Suspense,
   Teleport,
   type VNode,
   cloneVNode,
+  computed,
   createCommentVNode,
   createElementVNode,
   createStaticVNode,
@@ -70,6 +72,7 @@ export interface DomToVNodeOptions {
 export interface IslandPlaceholderBudgets {
   /**
    * Placeholders in the island's HTML. The server render counts them too.
+   * One that took a page slot stays counted after the page removes that slot.
    */
   inline: SlotPlaceholderBudget
   /**
@@ -456,6 +459,21 @@ const StaticNode = /* @__PURE__ */ defineComponent({
   },
 })
 
+// The server HTML of a component region, shown until the component's chunk has loaded.
+const PendingComponent = /* @__PURE__ */ defineComponent({
+  name: 'NuxtIslandPendingComponent',
+  props: {
+    ssrFallback: {
+      type: Function as PropType<() => VNode | undefined>,
+      required: true,
+    },
+  },
+  setup (props) {
+    const vnode = computed(() => props.ssrFallback())
+    return () => vnode.value
+  },
+})
+
 // A loop, not `push(...items)`: a fallback can hold more nodes than a call takes arguments.
 function pushAll (target: VNode[], items: VNode[]): void {
   for (const item of items) { target.push(item) }
@@ -490,6 +508,8 @@ function handleMarkerComment (
         createCommentVNode(comment.data),
         h(Suspense, null, {
           default: () => h(loader, { data: marker.tuple, slotCalls, nonce, nonces, islandSlots: slots, remote, fallback, ssrFallback, placeholders, namespace: parentNs }),
+          // Hydration keeps the server DOM in place while the chunk loads.
+          ...ssrFallback && !context.adopt ? { fallback: () => h(PendingComponent, { ssrFallback }) } : {},
         }),
         createCommentVNode(marker.markers.componentEnd),
       ],
@@ -523,22 +543,33 @@ function handleSlotMarker (
   const { closing, starts } = end
   if (end.unbalanced) { return renderUnbalancedPlaceholder(comment, marker, closing, starts!, context) }
   const [name, props, slotScopeId, fallback] = marker.tuple
-  const islandSlots = claimPlaceholderSlots(context.options.slots, name, context.placeholders.inline)
-  const fallbackOptions = islandSlots ? { ...context.options, slots: undefined } : context.options
+  // The placeholder keeps these options, so they must not hold on to the previous tree.
+  const options: DomToVNodeOptions = { ...context.options, previous: undefined }
+  const budget = context.placeholders.inline
   const fallbackPlaceholders = fallbackPlaceholdersOf(context.placeholders)
-  // A claimed placeholder only shows its fallback when the slot renders nothing. It does not warn.
-  const expand = islandSlots
-    ? fallbackPlaceholders.fallbackDepth <= MAX_FALLBACK_DEPTH
-    : expandsFallback(fallback, fallbackPlaceholders.fallbackDepth, marker.markers, context.placeholders.inline)
+  let islandSlots: Slots | undefined
+  // A slot the page adds later is claimed when the placeholder renders again.
+  const pageSlots = () => islandSlots ??= claimPlaceholderSlots(options.slots, name, budget)
+  const fallbacks: { filled?: VNode[], unfilled?: VNode[] } = {}
+  // Page slots fill the placeholders in a fallback only while its own placeholder has no page slot.
+  const fallbackOf = (filled: boolean) => {
+    if (filled) {
+      // This fallback only shows when the slot renders nothing. It does not warn.
+      return fallbacks.filled ??= parseVNodes(fallback, { ...options, slots: undefined }, fallbackPlaceholders, fallbackPlaceholders.fallbackDepth > MAX_FALLBACK_DEPTH)
+    }
+    return fallbacks.unfilled ??= parseVNodes(fallback, options, fallbackPlaceholders, !expandsFallback(fallback, fallbackPlaceholders.fallbackDepth, marker.markers, budget))
+  }
+  // The server claims placeholders in document order, so the ones in this fallback are claimed now.
+  fallbackOf(!!pageSlots())
   return {
     next: closing.nextSibling,
     vnodes: [
       createCommentVNode(comment.data),
       h(slotPlaceholder, {
-        islandSlots,
+        pageSlots,
         name,
         slotProps: props,
-        fallback: parseVNodes(fallback, fallbackOptions, fallbackPlaceholders, !expand),
+        fallback: fallbackOf,
         slotScopeId: slotScopeId ?? undefined,
       }),
       createCommentVNode(marker.markers.slotEnd),

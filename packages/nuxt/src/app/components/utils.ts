@@ -1,11 +1,8 @@
 import { Transition, createStaticVNode, h } from 'vue'
 import type { ComponentInternalInstance, RendererNode, TransitionProps, VNode } from 'vue'
 import { defu } from 'defu'
-// eslint-disable-next-line
-import { isString, isArray, isObject } from '@vue/shared'
 import type { RouteLocationNormalized } from 'vue-router'
 import { renderDiagnostics } from '../diagnostics/render'
-import { MAX_VFOR_LENGTH } from './vfor'
 import { toArray } from '../utils'
 import type { NuxtApp } from '../nuxt'
 import { START_LOCATION } from '#build/pages'
@@ -131,91 +128,49 @@ export function resetIdScope (vm: ComponentInternalInstance, prefix: string): vo
 }
 
 /**
- * helper for NuxtIsland to generate a correct array for scoped data
- */
-export function vforToArray (source: any): any[] {
-  if (isArray(source)) {
-    return source
-  } else if (isString(source)) {
-    return source.split('')
-  } else if (typeof source === 'number') {
-    if (import.meta.dev && !Number.isInteger(source)) {
-      renderDiagnostics.NUXT_E4013({ source })
-    }
-    if (import.meta.dev && source > MAX_VFOR_LENGTH) {
-      renderDiagnostics.NUXT_E4017({ source, max: MAX_VFOR_LENGTH })
-    }
-    const length = source > MAX_VFOR_LENGTH ? MAX_VFOR_LENGTH : source
-    const array: number[] = []
-    for (let i = 0; i < length; i++) {
-      // Vue's `v-for` over a number is 1-based
-      array[i] = i + 1
-    }
-    return array
-  } else if (isObject(source)) {
-    return source[Symbol.iterator as any] ? Array.from(source as Iterable<any>) : Object.keys(source).map(key => source[key])
-  }
-  return []
-}
-
-/**
  * Retrieve the HTML content from an element
  * Handles `<!--[-->` Fragment elements
  * @param element the element to retrieve the HTML
- * @param withoutSlots purge all slots from the HTML string retrieved
  * @returns {string[]|undefined} An array of string which represent the content of each element. Use `.join('')` to retrieve a component vnode.el HTML
  */
-export function getFragmentHTML (element: RendererNode | null, withoutSlots = false): string[] | undefined {
+export function getFragmentHTML (element: RendererNode | null): string[] | undefined {
   if (element) {
     if (element.nodeName === '#comment' && element.nodeValue === '[') {
-      return getFragmentChildren(element, [], withoutSlots)
+      return getFragmentChildren(element)
     }
-    return [getElementHTML(element, withoutSlots)]
+    return [element.outerHTML]
   }
 }
 
-function getFragmentChildren (element: RendererNode | null, blocks: string[] = [], withoutSlots = false) {
+function getFragmentChildren (element: RendererNode | null, blocks: string[] = []) {
   let current = element
   while (current?.nodeName && !isEndFragment(current)) {
     if (!isStartFragment(current)) {
-      blocks.push(getElementHTML(current, withoutSlots))
+      blocks.push(current.outerHTML)
     }
     current = current.nextSibling
   }
   return blocks
 }
 
-const ISLAND_TELEPORT_TARGET_SELECTOR = '[data-island-slot],[data-island-component]'
-
-function getElementHTML (element: RendererNode, withoutSlots: boolean) {
-  if (!withoutSlots || !element.querySelector?.(ISLAND_TELEPORT_TARGET_SELECTOR)) {
-    return element.outerHTML
-  }
-  const template = element.ownerDocument.createElement('template')
-  template.innerHTML = element.outerHTML
-  template.content.querySelectorAll(ISLAND_TELEPORT_TARGET_SELECTOR).forEach((n: Element) => { n.innerHTML = '' })
-  return template.innerHTML
-}
-
 /**
  * Return a static vnode from an element
- * Default to a div if the element is not found and if a fallback is not provided
+ * Default to a div if the element is not found
  * @param el renderer node retrieved from the component internal instance
- * @param staticNodeFallback fallback string to use if the element is not found. Must be a valid HTML string
  */
-export function elToStaticVNode (el: RendererNode | null, staticNodeFallback?: string): VNode {
-  const fragment: string[] | undefined = el ? getFragmentHTML(el) : staticNodeFallback ? [staticNodeFallback] : undefined
+export function elToStaticVNode (el: RendererNode | null): VNode {
+  const fragment = getFragmentHTML(el)
   if (fragment) {
     return createStaticVNode(fragment.join(''), fragment.length)
   }
   return h('div')
 }
 
-export function isStartFragment (element: RendererNode): boolean {
+function isStartFragment (element: RendererNode): boolean {
   return element.nodeName === '#comment' && element.nodeValue === '['
 }
 
-export function isEndFragment (element: RendererNode): boolean {
+function isEndFragment (element: RendererNode): boolean {
   return element.nodeName === '#comment' && element.nodeValue === ']'
 }
 

@@ -2,10 +2,9 @@ import { joinURL, withQuery } from 'ufo'
 import { SSR_ERROR_PARAM, appendVary, describeError, encodeSSRError, isExpectedError, isJsonRequest } from 'nuxt/internal/renderer/error'
 import type { DescribedError } from 'nuxt/internal/renderer/error'
 import { encodeDocument } from 'nuxt/internal/renderer/encode'
-import { appCspHeaders, mergeHeaders } from 'nuxt/internal/renderer/headers'
+import { keepDocumentDirectives, mergeHeaders } from 'nuxt/internal/renderer/headers'
 import { claimServerHooks } from 'nuxt/internal/server-default'
 import { createError } from 'nuxt/server'
-import type { CSPRouteRule } from '@nuxt/schema'
 import type { NuxtRendererOptions } from 'nuxt/internal/renderer/runtime'
 import { buildAssetsURL, publicAssetsURL } from '#internal/nuxt/paths'
 
@@ -24,13 +23,12 @@ export interface NuxtRenderer {
  * them. Keys a module declares through `RouteRuleConfigExtensions` are carried as well.
  */
 export type MatchRouteRules = (path: string, method?: string) => {
-  ssr?: boolean
-  streaming?: boolean
-  noScripts?: boolean
-  csp?: CSPRouteRule
-  prerender?: boolean
-  redirect?: { to: string, status?: number, base?: string } | false
-  headers?: Record<string, string>
+  'ssr'?: boolean
+  'streaming'?: boolean
+  'noScripts'?: boolean
+  'prerender'?: boolean
+  'redirect'?: { to: string, status?: number, base?: string } | false
+  'headers'?: Record<string, string>
 }
 
 /**
@@ -51,7 +49,10 @@ export function createRendererOptions (runtimeConfig: NuxtRendererOptions['runti
     runtimeConfig,
     buildAssetsURL,
     publicAssetsURL,
-    getRouteRules: event => ({ ssr: true, ...matchRouteRules(withBaseURL(event.url.pathname, baseURL), event.req.method) }),
+    getRouteRules: event => ({
+      ssr: true,
+      ...matchRouteRules(withBaseURL(event.url.pathname, baseURL), event.req.method),
+    }),
     matchRouteRules: (path, event) => ({ ssr: true, ...matchRouteRules(withBaseURL(path, baseURL), event.req.method) }),
     hooks: () => hooks,
     createResponse: (body, init) => new Response(body, init),
@@ -312,8 +313,9 @@ function errorResponseHeaders (event: ReturnType<typeof createRequestEvent>, des
   const headers = new Headers(event.res.headers)
   if (page) {
     mergeHeaders(headers, page)
-    for (const [name, value] of appCspHeaders(name => event.res.headers.get(name), event.context)) {
-      headers.set(name, value)
+    for (const name of ['content-security-policy', 'content-security-policy-report-only']) {
+      const policy = page.get(name)
+      if (policy) { headers.set(name, keepDocumentDirectives(policy, event.res.headers.get(name))) }
     }
   }
   mergeHeaders(headers, described.headers)

@@ -1,15 +1,10 @@
-import { describe, expect, it, vi } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import { createError } from 'nuxt/server'
 import { rethrowWithResponseHeaders } from 'nuxt/internal/renderer/app'
 import { SSR_ERROR_PARAM, decodeSSRError } from 'nuxt/internal/renderer/error'
 
 import { createFetchHandler } from '../src/runtime/renderer.ts'
 import type { NuxtRenderer } from '../src/runtime/renderer.ts'
-
-vi.mock('nuxt/internal/renderer-config', async importOriginal => ({
-  ...await importOriginal<typeof import('nuxt/internal/renderer-config')>(),
-  NUXT_CSP: true,
-}))
 
 function rendererFailingWith (error: unknown, cookies: string[], pageCookies: string[] = []): NuxtRenderer {
   return {
@@ -78,26 +73,18 @@ describe('error response headers', () => {
 })
 
 describe('error page CSP', () => {
-  function rendererWithCsp (sent: string, writtenByNuxt: boolean): NuxtRenderer {
-    return {
+  it('sends the CSP of the rendered page, which allows its scripts, and keeps `frame-ancestors`', async () => {
+    const res = await createFetchHandler({
       fetch: (event) => {
         if (event.url.pathname === '/__nuxt_error') {
-          return Promise.resolve(new Response('<div id="__nuxt">error</div>', { headers: { 'content-security-policy': 'script-src \'nonce-PAGE\'' } }))
+          return Promise.resolve(new Response('error', { headers: { 'content-security-policy': 'script-src \'nonce-PAGE\'' } }))
         }
-        event.res.headers.set('content-security-policy', sent)
-        if (writtenByNuxt) {
-          (event.context as { nuxt?: Record<string, unknown> }).nuxt = { '~cspHeaderWritten': { 'content-security-policy': sent } }
-        }
+        event.res.headers.set('content-security-policy', 'script-src \'nonce-FAILED\'; frame-ancestors https://app.example')
         return Promise.reject(new Error('boom')).catch(error => rethrowWithResponseHeaders(event, error))
       },
-    }
-  }
+    }, () => ({}))(new Request('http://localhost/account'))
 
-  it('keeps a CSP header the app set, and replaces one Nuxt wrote for the failed render', async () => {
-    const csp = async (renderer: NuxtRenderer) => (await createFetchHandler(renderer, () => ({}))(new Request('http://localhost/account'))).headers.get('content-security-policy')
-
-    expect(await csp(rendererWithCsp('frame-ancestors \'none\'', false))).toBe('frame-ancestors \'none\'')
-    expect(await csp(rendererWithCsp('script-src \'nonce-FAILED\'', true))).toBe('script-src \'nonce-PAGE\'')
+    expect(res.headers.get('content-security-policy')).toBe('script-src \'nonce-PAGE\', frame-ancestors https://app.example')
   })
 })
 
