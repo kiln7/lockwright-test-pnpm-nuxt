@@ -2,6 +2,7 @@ import { extname, normalize } from 'pathe'
 import { tryUseNuxt, useNuxt } from '@nuxt/kit'
 import { pageDiagnostics } from '@nuxt/kit/internal'
 import { klona } from 'klona'
+import { joinURL } from 'ufo'
 import { walk } from 'oxc-walker'
 import type { ESTree } from 'rolldown/utils'
 
@@ -75,6 +76,18 @@ export function dynamicPageMetaCache (nuxt: Nuxt | null | undefined = tryUseNuxt
  */
 export function getDynamicPageMeta (page: NuxtPage, cache = dynamicPageMetaCache()): ReadonlySet<string> {
   return (page.file ? cache.get(normalize(page.file)) : undefined) ?? EMPTY_DYNAMIC_META
+}
+
+/** The routes of the pages in `pages` whose `path` or `alias` is only known at runtime, as named by their files. */
+export function collectRuntimeRoutes (pages: NuxtPage[], cache = dynamicPageMetaCache(), prefix = '/'): string[] {
+  return pages.flatMap((page) => {
+    const route = page.path.startsWith('/') ? page.path : joinURL(prefix, page.path)
+    const dynamicMeta = getDynamicPageMeta(page, cache)
+    return [
+      ...dynamicMeta.has('path') || dynamicMeta.has('alias') ? [route] : [],
+      ...collectRuntimeRoutes(page.children || [], cache, route),
+    ]
+  })
 }
 
 function isPlainProperty (property: ESTree.ObjectPropertyKind): property is ESTree.ObjectProperty {
@@ -349,10 +362,14 @@ export function getRouteMeta (contents: string, absolutePath: string, extraExtra
       }
 
       const classified = new Map<string, Extract<PageMetaProperty, { kind: 'extract' | 'dynamic' | 'reshape' }>>()
+      const routePathOffsets = new Map<string, number>()
       let hasRuntimeProperty = false
 
       for (const property of argument.properties) {
         const classification = classifyPageMetaProperty(property, extractionKeys, options)
+        if (classification.key === 'path' || classification.key === 'alias') {
+          routePathOffsets.set(classification.key, property.start)
+        }
         if (classification.kind === 'extract' || classification.kind === 'dynamic' || (classification.kind === 'reshape' && classification.value)) {
           // A duplicate key keeps its last occurrence, mirroring object-literal evaluation.
           classified.set(classification.key, classification)
@@ -382,6 +399,12 @@ export function getRouteMeta (contents: string, absolutePath: string, extraExtra
           }
         }
         hasRuntimeProperty = true
+      }
+
+      for (const [key, offset] of routePathOffsets) {
+        if (classified.get(key)?.kind !== 'extract') {
+          pageDiagnostics.NUXT_B4038({ key, file: fileAt(script.offset + offset) })
+        }
       }
 
       // Iterating the key set rather than the properties keeps the emitted order of `meta` keys

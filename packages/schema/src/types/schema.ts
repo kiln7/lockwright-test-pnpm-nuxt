@@ -1245,8 +1245,9 @@ export interface ConfigSchema {
      * redirects unknown paths to existing ones. It also applies to
      * `ssr: false` routes, which respond with a 404 error rather than the SPA shell when
      * no page can match. The option is disabled automatically in development, when using
-     * `hashMode`, with a root-level catch-all page, and when a custom `app/router.options`
-     * file may modify `routes`.
+     * `hashMode`, with a root-level catch-all page, when a page sets a `path` or `alias` that is
+     * only known at runtime, when `scanPageMeta` is disabled, and when a custom
+     * `app/router.options` file may modify `routes`.
      *
      * Defaults to the value of `experimental.staticRoutes`.
      *
@@ -1262,6 +1263,9 @@ export interface ConfigSchema {
      * of the router returned by `useRouter()`. In exchange the server builds the route matcher
      * once per distinct `routes` array instead of once per request. Disabling it also disables
      * `experimental.early404`, unless that is set explicitly.
+     *
+     * Setting this to `false` relies on the runtime route table of Vue Router 5. Adding routes with
+     * the `pages:extend` hook is recommended instead.
      *
      * @default true
      */
@@ -2101,6 +2105,14 @@ export interface ConfigSchema {
   _rendererPlugins: RendererPluginEntry[]
 
   /**
+   * Head tags added through `setGlobalHead(head, { mode: 'server' })`, which are rendered into
+   * the document with `app.head` and left out of the client bundle.
+   *
+   * @private
+   */
+  _serverHead: Pick<NuxtAppConfig['head'], 'meta' | 'link' | 'style' | 'script' | 'noscript'>
+
+  /**
    * Virtual modules registered for the server build through `addServerTemplate()`, keyed by
    * specifier. Shared with `nitro.virtual`.
    *
@@ -2168,7 +2180,7 @@ export interface ConfigSchema {
    * @note Only JSON serializable options should be passed by Nuxt config.
    * For more control, you can use `app/router.options.ts` file.
    *
-   * @note `sensitive` defaults to `true`, and can only be set here, not in `app/router.options.ts`.
+   * @note `sensitive` (`true` by default) and `strict` can only be set here, not in `app/router.options.ts`.
    *
    * @see [Vue Router documentation](https://router.vuejs.org/api/interfaces/routeroptions)
    */
