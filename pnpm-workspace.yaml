@@ -30,6 +30,7 @@ overrides:
   "rolldown@": "1.5.1"
   vite: "8.4.5"
   vue: "3.5.48"
+  'glob@>=13.0.0 <14.0.0': '^14.0.6' # lockwright: GHSA-qxr8-q827-836c
 
 allowBuilds:
   '@parcel/watcher': true
