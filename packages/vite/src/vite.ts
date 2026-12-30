@@ -16,6 +16,7 @@ import { resolveAppEntry, resolvePostcssPlugins, useServerBuild } from '@nuxt/ki
 import { ssr, ssrEnvironment } from './shared/server.ts'
 import { clientEnvironment } from './shared/client.ts'
 import { createViteLogger, logLevelMap } from './utils/logger.ts'
+import { MANIFESTS_GLOB } from './utils/native-manifest.ts'
 import { DevErrorsDevToolsPlugin, DevErrorsPlugin, DevRequestErrorsPlugin, createDevErrorReporter, isTransformError } from './dev-errors.ts'
 import { createSourcemapIgnoreList, getAncestorModulesDirs, removeNestedDirs, sanitizeFilePath } from './utils/index.ts'
 import { resolveViteOptions } from './utils/options.ts'
@@ -38,12 +39,14 @@ import { ClientChunksPlugin } from './plugins/client-chunks.ts'
 import { VitePluginCheckerPlugin } from './plugins/vite-plugin-checker.ts'
 import { AnalyzePlugin } from './plugins/analyze.ts'
 import { DevListenerPlugin, DevServerPlugin } from './plugins/dev-server.ts'
+import { NativeRuntimePlugin, getNativeWarmup } from './plugins/native-runtime.ts'
 import { TemplateHMRPlugin } from './plugins/template-hmr.ts'
 import { EnvironmentsPlugin } from './plugins/environments.ts'
 import { ServerEntryPlugin } from './plugins/server-entry.ts'
 import { ClientManifestPlugin } from './plugins/client-manifest.ts'
 import { ResolveDeepImportsPlugin } from './plugins/resolve-deep-imports.ts'
 import { ResolveExternalsPlugin } from './plugins/resolved-externals.ts'
+import { ServerPreTransformPlugin } from './plugins/server-pre-transform.ts'
 import { SSRExternalResolvePlugin } from './plugins/ssr-external-resolve.ts'
 import { PerfPlugin } from './plugins/perf.ts'
 import { BuildReportPlugin } from './plugins/build-report.ts'
@@ -84,7 +87,7 @@ export const bundle: NuxtBuilder['bundle'] = async (nuxt) => {
       ? (async () => {
           // a configured `server.fs.deny` replaces Vite's defaults
           const defaultDeny = viteConfig.server?.fs?.deny ? [] : (await resolveConfig({ configFile: false, envDir: false, logLevel: 'silent' }, 'serve')).server.fs.deny
-          return [...defaultDeny, '**/app-secret', ...getServerOutputDeny(nuxt, nitro?.options.output)]
+          return [...defaultDeny, '**/app-secret', MANIFESTS_GLOB, ...getServerOutputDeny(nuxt, nitro?.options.output)]
         })()
       : Promise.resolve(undefined),
   ])
@@ -223,6 +226,8 @@ export const bundle: NuxtBuilder['bundle'] = async (nuxt) => {
         ResolveDeepImportsPlugin(nuxt),
         ResolveExternalsPlugin(nuxt),
         SSRExternalResolvePlugin(nuxt),
+        ServerPreTransformPlugin(nuxt),
+        NativeRuntimePlugin(nuxt),
         ...vue.plugins,
         ClientManifestPlugin(nuxt),
         ServerEntryPlugin(nuxt, serverEntry),
@@ -346,7 +351,8 @@ export const bundle: NuxtBuilder['bundle'] = async (nuxt) => {
 const WARMUP_MAX_MODULES = 5000
 const WARMUP_MAX_DURATION = 20_000
 // the part of that budget kept for the client crawl, so a slow server graph does not leave the client graph cold.
-// It only has to reach the app entry: vite pre-transforms the static imports of each module it transforms.
+// It only has to reach the app entry: vite pre-transforms the static imports of each module it transforms,
+// so in either graph the budget only limits what is imported dynamically.
 const WARMUP_CLIENT_MIN_DURATION = 2_000
 
 function warmupEntries (nuxt: Nuxt, entry: string) {
@@ -379,6 +385,7 @@ function startWarmup (nuxt: Nuxt, server: vite.ViteDevServer, entry: string, ser
       const { modules, visited, duration, stopped } = await warmupViteServer(environment, entries, {
         root: server.config.root,
         base: server.config.base,
+        ...await getNativeWarmup(environment),
         maxModules: WARMUP_MAX_MODULES,
         maxDuration,
         shouldStop: () => stop,

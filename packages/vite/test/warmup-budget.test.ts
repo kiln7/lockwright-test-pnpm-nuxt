@@ -10,7 +10,7 @@ const fixtureDir = fileURLToPath(new URL('../../../test/fixtures-temp/vite-warmu
 describe('dev server warmup', () => {
   beforeAll(async () => {
     await writeFiles(fixtureDir, {
-      'app/app.vue': '<script setup lang="ts">\nimport { value } from "./after-budget"\n</script>\n<template><div>{{ value }}</div></template>',
+      'app/app.vue': '<script setup lang="ts">\nconst load = () => import("./after-budget")\n</script>\n<template><button @click="load">load</button></template>',
       'app/after-budget.ts': 'export const value = 1\n',
     })
   }, 30000)
@@ -36,6 +36,8 @@ describe('dev server warmup', () => {
           compatibilityDate: 'latest',
           test: false,
           devtools: { enabled: false },
+          // the server also loads the app when it starts, which is not limited by the budget
+          experimental: { nativeDevRuntime: false },
           vite: {
             plugins: [{
               name: 'test:slow-server-graph',
