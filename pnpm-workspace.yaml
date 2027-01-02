@@ -30,6 +30,8 @@ overrides:
   "rolldown@": "1.5.1"
   vite: "8.4.5"
   vue: "3.5.48"
+  'glob@>=13.0.0 <14.0.0': '^15.0.14' # lockwright: GHSA-c2rc-mfgr-7g6v, GHSA-hp5p-9wvv-f553, GHSA-ph72-6qx5-m2gq, GHSA-qxr8-q827-836c, GHSA-w4g8-mp59-hhc3
+  'glob@>=14.0.0 <15.0.0': '^15.0.14' # lockwright: GHSA-c2rc-mfgr-7g6v, GHSA-hp5p-9wvv-f553, GHSA-ph72-6qx5-m2gq, GHSA-qxr8-q827-836c, GHSA-w4g8-mp59-hhc3
 
 allowBuilds:
   '@parcel/watcher': true
