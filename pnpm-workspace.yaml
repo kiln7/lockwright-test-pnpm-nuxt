@@ -30,6 +30,7 @@ overrides:
   "rolldown@": "1.5.1"
   vite: "8.4.5"
   vue: "3.5.48"
+  'css-what@>=7.0.0 <8.0.0': '^8.1.0' # lockwright: GHSA-2xp8-p559-r942, GHSA-4x64-245j-54h4, GHSA-9j36-46c5-8qff
 
 allowBuilds:
   '@parcel/watcher': true
